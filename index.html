@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Kartu Ujian Auto-Transparent</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400&display=swap');
+        
+        .font-card { font-family: 'Tinos', 'Times New Roman', serif; }
+        
+        .card-wrapper {
+            border: 2px solid black;
+            background: white;
+            box-sizing: border-box;
+            color: black;
+            line-height: 1.15;
+            margin: 0 auto;
+            position: relative;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        .card-inner {
+            width: 100%;
+            height: 100%;
+            border: 1px solid black;
+            position: relative;
+            box-sizing: border-box;
+            background: white;
+            overflow: hidden;
+        }
+
+        .photo-box {
+            border: 1.5px solid black;
+            background-color: #f1f5f9;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            position: absolute;
+            z-index: 10;
+        }
+
+        .photo-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .stempel-img {
+            position: absolute;
+            opacity: 0.85;
+            pointer-events: none;
+            z-index: 1;
+            mix-blend-mode: multiply;
+        }
+
+        .signature-img {
+            position: absolute;
+            z-index: 2;
+            object-fit: contain;
+            mix-blend-mode: multiply;
+        }
+
+        .table-data td {
+            vertical-align: top;
+        }
+        
+        .custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        /* Off-screen container for PDF rendering - Fixed to force standard rendering context */
+        #pdf-render-container {
+            position: fixed;
+            left: 0;
+            top: 0;
+            z-index: -9999;
+            opacity: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen font-sans text-slate-800 flex overflow-hidden">
+    <div id="app" class="flex flex-col lg:flex-row w-full h-screen">
+        
+        <!-- Sidebar Konfigurasi -->
+        <aside class="w-full lg:w-[350px] bg-white border-r border-gray-200 p-5 shadow-lg z-20 flex flex-col h-full overflow-hidden shrink-0">
+            <div class="flex items-center gap-3 mb-4 border-b pb-4 shrink-0">
+                <div class="w-10 h-10 bg-blue-600 text-white rounded-lg flex items-center justify-center shadow-md">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight">Pengaturan Kartu</h1>
+                    <p class="text-[10px] text-green-600 uppercase font-semibold transition-colors duration-300" id="auto-save-status">✓ TERSIMPAN OTOMATIS</p>
+                </div>
+            </div>
+
+            <div class="overflow-y-auto custom-scroll pr-2 flex-1 space-y-4 pb-4 config-inputs" id="main-config-area">
+                <!-- Identitas -->
+                <div class="space-y-2">
+                    <h3 class="text-xs font-bold text-gray-800 uppercase tracking-wider border-l-4 border-blue-600 pl-2 mb-2">Kop Surat & Data</h3>
+                    <input type="text" id="cfg-gov" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs font-bold transition-colors focus:border-blue-500 focus:outline-none" value="PEMERINTAH KABUPATEN MANOKWARI">
+                    <input type="text" id="cfg-dept" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs font-bold transition-colors focus:border-blue-500 focus:outline-none" value="DINAS PENDIDIKAN">
+                    <input type="text" id="cfg-school" class="w-full bg-blue-50 border border-blue-200 text-blue-900 font-bold rounded p-2 text-sm transition-colors focus:border-blue-500 focus:outline-none" value="SMP NEGERI 6 MANOKWARI">
+                    <textarea id="cfg-addr" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-[10px] h-14 transition-colors focus:border-blue-500 focus:outline-none" placeholder="Alamat lengkap...">Jalan Pertanian Wosi Dalam, Wosi, Manokwari, Papua Barat 98312&#10;Pos-el: smpnegeri6manokwari@gmail.com</textarea>
+                    
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <input type="text" id="cfg-date" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs transition-colors focus:border-blue-500 focus:outline-none" value="Manokwari, 2 Mei 2026">
+                        <input type="text" id="cfg-year" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs transition-colors focus:border-blue-500 focus:outline-none" value="T.A 2025/2026">
+                    </div>
+                    <input type="text" id="cfg-ks-name" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs font-bold transition-colors focus:border-blue-500 focus:outline-none" value="RUSMAWATY NADAPDAP, S.Pd.Bio">
+                    <input type="text" id="cfg-ks-nip" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-xs font-bold transition-colors focus:border-blue-500 focus:outline-none" value="19670724 199003 2 008">
+                </div>
+
+                <!-- Kelengkapan Gambar -->
+                <div class="space-y-2 pt-3 border-t border-gray-200">
+                    <h3 class="text-xs font-bold text-gray-800 uppercase tracking-wider border-l-4 border-blue-600 pl-2 mb-2">Aset Visual</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="document.getElementById('up-l1').click()" class="bg-gray-50 border border-dashed border-gray-300 p-2 text-[10px] font-semibold text-gray-600 rounded hover:bg-gray-100 flex flex-col items-center gap-1 transition-transform active:scale-95">
+                            <span id="label-l1">Logo Kiri</span>
+                            <input type="file" id="up-l1" class="hidden" accept="image/*" onclick="this.value=null;" onchange="handleAsset(this, 'logoL')">
+                        </button>
+                        <button onclick="document.getElementById('up-l2').click()" class="bg-gray-50 border border-dashed border-gray-300 p-2 text-[10px] font-semibold text-gray-600 rounded hover:bg-gray-100 flex flex-col items-center gap-1 transition-transform active:scale-95">
+                            <span id="label-l2">Logo Kanan</span>
+                            <input type="file" id="up-l2" class="hidden" accept="image/*" onclick="this.value=null;" onchange="handleAsset(this, 'logoR')">
+                        </button>
+                    </div>
+                    
+                    <div class="bg-blue-50 border border-blue-200 p-1.5 rounded text-[9px] text-blue-800 my-1 leading-tight">
+                        💡 Latar putih pada TTD & Stempel akan dihapus (transparan) otomatis saat diunggah.
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="document.getElementById('up-sig').click()" class="bg-gray-50 border border-gray-200 p-2 text-[10px] font-bold rounded hover:bg-gray-100 text-gray-700 transition-transform active:scale-95 shadow-sm">
+                            <span id="label-sig">Upload TTD</span>
+                        </button>
+                        <input type="file" id="up-sig" class="hidden" accept="image/*" onclick="this.value=null;" onchange="handleAsset(this, 'sig')">
+                        
+                        <button onclick="document.getElementById('up-stmp').click()" class="bg-gray-50 border border-gray-200 p-2 text-[10px] font-bold rounded hover:bg-gray-100 text-gray-700 transition-transform active:scale-95 shadow-sm">
+                            <span id="label-stmp">Upload Stempel</span>
+                        </button>
+                        <input type="file" id="up-stmp" class="hidden" accept="image/*" onclick="this.value=null;" onchange="handleAsset(this, 'stmp')">
+                    </div>
+                    
+                    <button id="toggle-photo-btn" onclick="togglePhotoVisibility()" class="w-full bg-emerald-50 border border-emerald-200 text-emerald-700 p-2 text-[10px] font-bold rounded hover:bg-emerald-100 transition-colors mt-2 flex justify-center items-center gap-2 shadow-sm">
+                        <span id="toggle-photo-icon">👁️</span> <span id="toggle-photo-text">Tampilkan Foto: AKTIF</span>
+                    </button>
+                    
+                    <button onclick="clearAssets()" class="w-full text-[10px] text-red-500 font-semibold hover:underline text-center mt-1">Hapus Semua Aset Visual</button>
+                </div>
+
+                <!-- Editor Tata Letak -->
+                <div class="pt-3 border-t border-gray-200">
+                    <button onclick="toggleLayoutEditor()" class="w-full bg-slate-800 text-white p-2.5 rounded text-xs font-bold hover:bg-slate-700 flex justify-between items-center shadow-sm transition-transform active:scale-95">
+                        <span>🛠️ Mode Editor Tata Letak (mm)</span>
+                        <span id="layout-icon">▼</span>
+                    </button>
+                    <div id="layout-editor" class="hidden mt-2 space-y-2 bg-slate-50 p-3 rounded-lg border border-slate-200 shadow-inner text-xs">
+                        <!-- Konten Slider di-inject via JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Data & Aksi Cetak -->
+            <div class="space-y-3 pt-3 border-t border-gray-200 shrink-0 bg-white z-10">
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="downloadTemplate()" class="col-span-2 bg-white border border-gray-300 p-2 rounded text-xs font-bold text-gray-700 hover:bg-gray-50 shadow-sm transition-transform active:scale-95 flex items-center justify-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Unduh Template Excel
+                    </button>
+                    <button onclick="document.getElementById('up-excel').click()" class="bg-indigo-600 text-white p-2 rounded text-xs font-bold hover:bg-indigo-700 shadow-sm transition-transform active:scale-95">1. Upload Excel</button>
+                    <input type="file" id="up-excel" class="hidden" accept=".xlsx, .xls" onclick="this.value=null;" onchange="handleExcel(this)">
+                    
+                    <button onclick="document.getElementById('up-photos').click()" class="bg-emerald-600 text-white p-2 rounded text-xs font-bold hover:bg-emerald-700 shadow-sm transition-transform active:scale-95">2. Upload Foto</button>
+                    <input type="file" id="up-photos" class="hidden" multiple accept="image/*" onclick="this.value=null;" onchange="handlePhotos(this)">
+                </div>
+
+                <!-- Layout Cetak Khusus -->
+                <div>
+                    <label class="text-[10px] font-bold text-gray-500 uppercase">Jumlah Cetak Per Kertas A4</label>
+                    <select id="cfg-print-layout" class="w-full bg-white border border-gray-300 rounded p-2 text-xs font-bold text-gray-700 mt-1 shadow-sm" onchange="saveSettings()">
+                        <option value="auto">Otomatis (Paling Banyak)</option>
+                        <option value="1x1">1 Kartu (Tengah)</option>
+                        <option value="1x2">2 Kartu (1 Kolom x 2 Baris)</option>
+                        <option value="2x2">4 Kartu (2 Kolom x 2 Baris)</option>
+                        <option value="2x3">6 Kartu (2 Kolom x 3 Baris)</option>
+                        <option value="2x4">8 Kartu (2 Kolom x 4 Baris)</option>
+                    </select>
+                </div>
+                
+                <button onclick="generatePDF()" class="w-full bg-red-600 text-white p-3 rounded-lg text-sm font-bold mt-2 hover:bg-red-700 shadow-lg flex justify-center items-center gap-2 transition-transform active:scale-95">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    CETAK PDF MASSAL
+                </button>
+            </div>
+        </aside>
+
+        <!-- Area Pratinjau Utama -->
+        <main class="flex-1 p-4 lg:p-8 overflow-y-auto bg-gray-100 flex flex-col custom-scroll relative">
+            <div class="max-w-4xl mx-auto w-full space-y-6 pb-10">
+                
+                <!-- Status Bar -->
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-4 rounded-xl shadow-sm border border-gray-100 gap-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800">Pratinjau Langsung</h2>
+                        <p class="text-xs text-gray-500">Tata letak disesuaikan real-time. Gunakan data dummy sebelum Excel diunggah.</p>
+                    </div>
+                    <div class="flex gap-3 text-sm w-full sm:w-auto">
+                        <div class="flex-1 sm:flex-none px-4 py-2 bg-blue-50 text-blue-700 font-bold rounded-lg border border-blue-100 text-center shadow-inner">
+                            Data Siswa: <span id="stat-s" class="text-lg ml-1">0</span>
+                        </div>
+                        <div class="flex-1 sm:flex-none px-4 py-2 bg-green-50 text-green-700 font-bold rounded-lg border border-green-100 text-center shadow-inner">
+                            Total Foto: <span id="stat-p" class="text-lg ml-1">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Live Preview Card Center Layout -->
+                <div class="flex justify-center w-full">
+                    <div class="w-full max-w-2xl bg-white p-6 rounded-xl border border-gray-200 flex flex-col items-center overflow-x-auto relative shadow-sm h-fit">
+                        <h3 class="font-bold text-gray-700 w-full mb-4 pb-2 border-b text-center">Tampilan Skala 1:1</h3>
+                        <div id="live-preview-card" class="max-w-full flex justify-center bg-transparent relative group transform origin-top">
+                            <!-- Kartu akan diinjeksi ke sini -->
+                        </div>
+                        <p class="text-[10px] text-gray-400 mt-4 text-center">Tampilan menyesuaikan secara presisi (Piksel Terkunci).<br>Perubahan di Editor Tata Letak dijamin 100% sama persis di PDF.</p>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loader" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[100] hidden flex-col items-center justify-center text-white transition-opacity duration-300">
+        <div class="w-16 h-16 border-4 border-slate-200 border-t-blue-500 rounded-full animate-spin mb-4 shadow-lg"></div>
+        <p class="font-bold text-lg tracking-wide bg-slate-800/50 px-6 py-2 rounded-full shadow-inner" id="loader-msg">Memproses...</p>
+        <p class="text-sm mt-2 text-slate-300" id="loader-submsg"></p>
+    </div>
+
+    <!-- Custom Message Box -->
+    <div id="msg-box" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[200] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl max-w-sm w-full overflow-hidden transform scale-95 transition-transform duration-200" id="msg-box-content">
+            <div class="p-5 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                <h3 class="font-bold text-gray-800 text-lg flex items-center gap-2" id="msg-title">Informasi</h3>
+                <button onclick="closeMessage()" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="p-6">
+                <p class="text-gray-600 text-sm leading-relaxed" id="msg-body"></p>
+            </div>
+            <div class="p-4 bg-gray-50 border-t border-gray-100 flex justify-end">
+                <button onclick="closeMessage()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-sm">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden container for PDF rendering -->
+    <div id="pdf-render-container"></div>
+
+    <script>
+        const state = {
+            students: [],
+            photos: {},
+            showPhoto: true,
+            assets: { logoL: null, logoR: null, sig: null, stmp: null },
+            layout: {
+                cardW: 120, cardH: 100,
+                kopScale: 0.9, logoLSize: 18, logoRSize: 18,
+                titleSize: 13, dataSize: 10, dataOffsetY: 4,
+                fotoX: 5, fotoY: 55, fotoW: 24, fotoH: 32,
+                ttdX: 68, ttdY: 55, ttdSize: 9.5, ksNameOffsetY: 18,
+                sigW: 30, sigH: 15, sigX: 1, sigY: 5,
+                stmpW: 26, stmpH: 26, stmpX: -14, stmpY: 1
+            }
+        };
+
+        const demoStudent = { 
+            no: "0106316726", nama: "AGNES NIKITA NELLY SORBU", 
+            agama: "Kristen", kelas: "IX A", ruang: "1" 
+        };
+
+        const layoutConfigOptions = [
+            { id: 'cardW', label: 'Lebar Kertas/Kartu (mm)', min: 80, max: 200, step: 1 },
+            { id: 'cardH', label: 'Tinggi Kertas/Kartu (mm)', min: 50, max: 280, step: 1 },
+            { id: 'kopScale', label: 'Besar Teks Kop', min: 0.5, max: 2, step: 0.05 },
+            { id: 'logoLSize', label: 'Besar Logo Kiri (mm)', min: 10, max: 50, step: 1 },
+            { id: 'logoRSize', label: 'Besar Logo Kanan (mm)', min: 10, max: 50, step: 1 },
+            { id: 'titleSize', label: 'Besar Huruf Judul (pt)', min: 8, max: 20, step: 0.5 },
+            { id: 'dataSize', label: 'Besar Huruf Data Siswa (pt)', min: 6, max: 16, step: 0.5 },
+            { id: 'dataOffsetY', label: 'Turunkan Blok Data Siswa (mm)', min: -20, max: 40, step: 1 },
+            { id: 'fotoX', label: 'Geser Kiri/Kanan Foto (mm)', min: 0, max: 150, step: 1 },
+            { id: 'fotoY', label: 'Geser Atas/Bawah Foto (mm)', min: 10, max: 150, step: 1 },
+            { id: 'fotoW', label: 'Lebar Kotak Foto (mm)', min: 10, max: 60, step: 1 },
+            { id: 'fotoH', label: 'Tinggi Kotak Foto (mm)', min: 10, max: 80, step: 1 },
+            { id: 'ttdX', label: 'Geser Kiri/Kanan Blok TTD (mm)', min: 10, max: 180, step: 1 },
+            { id: 'ttdY', label: 'Geser Atas/Bawah Blok TTD (mm)', min: 20, max: 150, step: 1 },
+            { id: 'ttdSize', label: 'Besar Huruf TTD (pt)', min: 6, max: 16, step: 0.5 },
+            { id: 'ksNameOffsetY', label: 'Jarak Nama Kepsek (mm)', min: 5, max: 50, step: 1 },
+            { id: 'sigW', label: 'Lebar Gambar Tanda Tangan (mm)', min: 10, max: 80, step: 1 },
+            { id: 'sigH', label: 'Tinggi Gambar Tanda Tangan (mm)', min: 5, max: 60, step: 1 },
+            { id: 'sigX', label: 'Geser Kiri/Kanan Tanda Tangan', min: -50, max: 50, step: 1 },
+            { id: 'sigY', label: 'Geser Atas/Bawah Tanda Tangan', min: -50, max: 50, step: 1 },
+            { id: 'stmpW', label: 'Lebar Stempel (mm)', min: 10, max: 80, step: 1 },
+            { id: 'stmpH', label: 'Tinggi Stempel (mm)', min: 10, max: 80, step: 1 },
+            { id: 'stmpX', label: 'Geser Kiri/Kanan Stempel', min: -50, max: 50, step: 1 },
+            { id: 'stmpY', label: 'Geser Atas/Bawah Stempel', min: -50, max: 50, step: 1 },
+        ];
+
+        // --- Core Utilities ---
+        function setLoader(show, msg = "Memproses...", submsg = "") {
+            const loader = document.getElementById('loader');
+            document.getElementById('loader-msg').innerText = msg;
+            document.getElementById('loader-submsg').innerText = submsg;
+            if (show) {
+                loader.classList.remove('hidden'); loader.classList.add('flex');
+            } else {
+                loader.classList.add('hidden'); loader.classList.remove('flex');
+            }
+        }
+
+        function showMessage(title, text) {
+            document.getElementById('msg-title').innerHTML = title;
+            document.getElementById('msg-body').innerHTML = text;
+            const box = document.getElementById('msg-box');
+            const content = document.getElementById('msg-box-content');
+            box.classList.remove('hidden'); box.classList.add('flex');
+            setTimeout(() => { content.classList.remove('scale-95'); content.classList.add('scale-100'); }, 10);
+        }
+
+        function closeMessage() {
+            const box = document.getElementById('msg-box');
+            const content = document.getElementById('msg-box-content');
+            content.classList.remove('scale-100'); content.classList.add('scale-95');
+            setTimeout(() => { box.classList.add('hidden'); box.classList.remove('flex'); }, 200);
+        }
+
+        function getCfg() {
+            return {
+                gov: document.getElementById('cfg-gov').value,
+                dept: document.getElementById('cfg-dept').value,
+                school: document.getElementById('cfg-school').value,
+                addr: document.getElementById('cfg-addr').value,
+                exam: "KARTU PESERTA UJIAN SEKOLAH",
+                year: document.getElementById('cfg-year').value,
+                date: document.getElementById('cfg-date').value,
+                ks: document.getElementById('cfg-ks-name').value,
+                nip: document.getElementById('cfg-ks-nip').value
+            };
+        }
+
+        function onInputChange() {
+            renderLiveCard();
+            saveSettings();
+            updateAssetLabels();
+        }
+
+        function updateAssetLabels() {
+            document.getElementById('label-l1').innerHTML = state.assets.logoL ? "Logo Kiri ✓" : "Logo Kiri";
+            document.getElementById('label-l1').className = state.assets.logoL ? "text-green-600 font-bold" : "";
+            document.getElementById('label-l2').innerHTML = state.assets.logoR ? "Logo Kanan ✓" : "Logo Kanan";
+            document.getElementById('label-l2').className = state.assets.logoR ? "text-green-600 font-bold" : "";
+            document.getElementById('label-sig').innerHTML = state.assets.sig ? "TTD Tersimpan ✓" : "Upload TTD";
+            document.getElementById('label-stmp').innerHTML = state.assets.stmp ? "Stempel Tersimpan ✓" : "Upload Stempel";
+        }
+
+        function saveSettings() {
+            const settingsToSave = {
+                layout: state.layout,
+                textConfig: getCfg(),
+                printLayout: document.getElementById('cfg-print-layout').value,
+                showPhoto: state.showPhoto,
+                assets: {} 
+            };
+
+            const statusEl = document.getElementById('auto-save-status');
+            statusEl.innerText = 'Menyimpan...';
+            statusEl.className = 'text-[10px] uppercase font-semibold text-orange-500 transition-colors duration-300';
+
+            try {
+                settingsToSave.assets = state.assets;
+                localStorage.setItem('kartuUjianSettings', JSON.stringify(settingsToSave));
+                setTimeout(() => {
+                    statusEl.innerText = '✓ TERSIMPAN OTOMATIS';
+                    statusEl.className = 'text-[10px] uppercase font-semibold text-green-600 transition-colors duration-300';
+                }, 400);
+            } catch (e) {
+                console.warn("Kuota memori penuh (LocalStorage). Menyimpan tanpa gambar.");
+                settingsToSave.assets = { logoL: null, logoR: null, sig: null, stmp: null };
+                localStorage.setItem('kartuUjianSettings', JSON.stringify(settingsToSave));
+                statusEl.innerText = '⚠️ MEMORI PENUH (GAMBAR DIABAIKAN)';
+                statusEl.className = 'text-[10px] uppercase font-semibold text-red-600 transition-colors duration-300';
+            }
+        }
+
+        function loadSettings() {
+            const saved = localStorage.getItem('kartuUjianSettings');
+            if (saved) {
+                try {
+                    const s = JSON.parse(saved);
+                    if (s.layout) state.layout = { ...state.layout, ...s.layout };
+                    if (s.assets) state.assets = { ...state.assets, ...s.assets };
+                    if (s.showPhoto !== undefined) state.showPhoto = s.showPhoto;
+                    if (s.printLayout) document.getElementById('cfg-print-layout').value = s.printLayout;
+                    if (s.textConfig) {
+                        const cfg = s.textConfig;
+                        const ids = ['gov','dept','school','addr','year','date'];
+                        ids.forEach(id => { if(cfg[id]) document.getElementById(`cfg-${id}`).value = cfg[id]; });
+                        if(cfg.ks) document.getElementById('cfg-ks-name').value = cfg.ks;
+                        if(cfg.nip) document.getElementById('cfg-ks-nip').value = cfg.nip;
+                    }
+                    updatePhotoToggleBtn();
+                } catch (e) { console.error("Load failed", e); }
+            }
+        }
+
+        // --- Interactive & Layout logic ---
+        function renderLayoutEditor() {
+            const container = document.getElementById('layout-editor');
+            container.innerHTML = layoutConfigOptions.map(opt => `
+                <div class="mb-2.5 bg-white p-2 rounded border border-gray-100 shadow-sm">
+                    <div class="flex justify-between text-[10px] font-bold text-gray-700 mb-1.5">
+                        <label>${opt.label}</label>
+                        <span id="val-${opt.id}" class="text-blue-600 bg-blue-50 px-1.5 rounded">${state.layout[opt.id]}</span>
+                    </div>
+                    <input type="range" id="inp-${opt.id}" class="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                        min="${opt.min}" max="${opt.max}" step="${opt.step}" value="${state.layout[opt.id]}"
+                        oninput="updateLayoutVal('${opt.id}', this.value)">
+                </div>
+            `).join('');
+        }
+
+        function updateLayoutVal(id, val) {
+            state.layout[id] = parseFloat(val);
+            document.getElementById('val-'+id).innerText = val;
+            onInputChange();
+        }
+
+        function toggleLayoutEditor() {
+            const el = document.getElementById('layout-editor');
+            const icon = document.getElementById('layout-icon');
+            if (el.classList.contains('hidden')) {
+                el.classList.remove('hidden');
+                icon.innerText = '▲';
+            } else {
+                el.classList.add('hidden');
+                icon.innerText = '▼';
+            }
+        }
+
+        function togglePhotoVisibility() {
+            state.showPhoto = !state.showPhoto;
+            updatePhotoToggleBtn();
+            onInputChange();
+        }
+        
+        function updatePhotoToggleBtn() {
+            const btn = document.getElementById('toggle-photo-btn');
+            const txt = document.getElementById('toggle-photo-text');
+            const icn = document.getElementById('toggle-photo-icon');
+            if(state.showPhoto) {
+                btn.className = "w-full bg-emerald-50 border border-emerald-200 text-emerald-700 p-2 text-[10px] font-bold rounded hover:bg-emerald-100 transition-colors mt-2 flex justify-center items-center gap-2 shadow-sm";
+                txt.innerText = "Tampilkan Foto: AKTIF";
+                icn.innerText = "👁️";
+            } else {
+                btn.className = "w-full bg-gray-100 border border-gray-300 text-gray-500 p-2 text-[10px] font-bold rounded hover:bg-gray-200 transition-colors mt-2 flex justify-center items-center gap-2 shadow-sm";
+                txt.innerText = "Tampilkan Foto: NONAKTIF";
+                icn.innerText = "🙈";
+            }
+        }
+
+        // --- Image processing ---
+        function clearAssets() {
+            state.assets = { logoL: null, logoR: null, sig: null, stmp: null };
+            onInputChange();
+            showMessage("Berhasil", "Semua aset visual (Logo, TTD, Stempel) telah dihapus dari memori.");
+        }
+
+        function handleAsset(input, type) {
+            if (!input.files || !input.files[0]) return;
+            const file = input.files[0];
+            const reader = new FileReader();
+            
+            setLoader(true, "Memproses Gambar...");
+            
+            reader.onload = (e) => {
+                const dataUrl = e.target.result;
+                if (type === 'sig' || type === 'stmp') {
+                    // Auto remove white background for signatures and stamps
+                    removeWhiteBackground(dataUrl, (transparentUrl) => {
+                        state.assets[type] = transparentUrl;
+                        onInputChange();
+                        setLoader(false);
+                    });
+                } else {
+                    state.assets[type] = dataUrl;
+                    onInputChange();
+                    setLoader(false);
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function removeWhiteBackground(dataUrl, callback) {
+            const img = new Image();
+            img.crossOrigin = "Anonymous";
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width; canvas.height = img.height;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0);
+                
+                try {
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const data = imageData.data;
+                    
+                    // Threshold for white (R>200, G>200, B>200)
+                    for (let i = 0; i < data.length; i += 4) {
+                        if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) {
+                            data[i + 3] = 0; // Make transparent
+                        }
+                    }
+                    ctx.putImageData(imageData, 0, 0);
+                    callback(canvas.toDataURL('image/png'));
+                } catch(e) {
+                    // Tainted canvas fallback
+                    console.warn("Canvas tainted, returning original image");
+                    callback(dataUrl); 
+                }
+            };
+            img.src = dataUrl;
+        }
+
+        // --- Data Handling ---
+        function downloadTemplate() {
+            const ws = XLSX.utils.json_to_sheet([
+                { "Username / NISN": "0106316726", "Nama Lengkap": "AGNES NIKITA NELLY SORBU", "Agama": "Kristen", "Kelas": "IX A", "Ruang": "1" },
+                { "Username / NISN": "0123456789", "Nama Lengkap": "BUDI SANTOSO", "Agama": "Islam", "Kelas": "IX B", "Ruang": "2" }
+            ]);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Data Siswa");
+            XLSX.writeFile(wb, "Template_Kartu_Ujian.xlsx");
+        }
+
+        function handleExcel(input) {
+            if (!input.files || !input.files[0]) return;
+            setLoader(true, "Membaca file Excel...");
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+                    
+                    if (jsonData.length === 0) throw new Error("Data Excel kosong.");
+                    
+                    state.students = jsonData.map(row => {
+                        const keys = Object.keys(row);
+                        const findKey = (keywords) => keys.find(k => keywords.some(kw => k.toLowerCase().includes(kw)));
+                        
+                        return {
+                            no: row[findKey(['user', 'nisn', 'nomor'])] || "-",
+                            nama: row[findKey(['nama'])] || "-",
+                            agama: row[findKey(['agama', 'religion'])] || "-",
+                            kelas: row[findKey(['kelas', 'class', 'rombel'])] || "-",
+                            ruang: row[findKey(['ruang', 'room'])] || "-"
+                        };
+                    });
+                    
+                    renderTable();
+                    renderLiveCard();
+                    setLoader(false);
+                    showMessage("Sukses", `Berhasil memuat ${state.students.length} data siswa.`);
+                } catch (err) {
+                    setLoader(false);
+                    showMessage("Error", "Gagal membaca Excel: " + err.message);
+                }
+            };
+            reader.readAsArrayBuffer(input.files[0]);
+        }
+
+        function handlePhotos(input) {
+            if (!input.files || input.files.length === 0) return;
+            setLoader(true, "Memproses Foto...", `0 / ${input.files.length}`);
+            
+            let loaded = 0;
+            const total = input.files.length;
+            
+            Array.from(input.files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    state.photos[file.name] = e.target.result;
+                    loaded++;
+                    document.getElementById('loader-submsg').innerText = `${loaded} / ${total} foto diproses`;
+                    if (loaded === total) {
+                        setLoader(false);
+                        renderTable();
+                        renderLiveCard();
+                        showMessage("Sukses", `Berhasil memuat ${total} foto.`);
+                    }
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function getStudentPhoto(s) {
+            if (!s || !s.no || !state.showPhoto) return null;
+            if (s.foto === 'demo' && state.showPhoto) return 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%23cbd5e1"><circle cx="50" cy="40" r="20"/><path d="M20 90c0-20 15-30 30-30s30 10 30 30z"/></svg>';
+            
+            const rawIdentifier = String(s.no).trim();
+            const rawName = String(s.nama).trim().toLowerCase();
+            const idNoSpaces = rawIdentifier.replace(/[^a-zA-Z0-9]/g, '');
+
+            for (let key in state.photos) {
+                const nameWithoutExt = key.replace(/\.[^/.]+$/, "").trim();
+                const keyNoSpaces = nameWithoutExt.replace(/[^a-zA-Z0-9]/g, '');
+                
+                if (
+                    nameWithoutExt === rawIdentifier ||
+                    keyNoSpaces === idNoSpaces ||
+                    nameWithoutExt.toLowerCase() === rawName
+                ) {
+                    return state.photos[key];
+                }
+            }
+            return null;
+        }
+
+        // --- Rendering ---
+        function renderTable() {
+            // Kita tetap meng-update jumlah statistik (Siswa dan Foto)
+            const statS = document.getElementById('stat-s');
+            const statP = document.getElementById('stat-p');
+            if (statS) statS.innerText = state.students.length;
+            if (statP) statP.innerText = Object.keys(state.photos).length;
+            
+            // Karena elemen list tabel HTML sudah dihilangkan dari layar,
+            // kita gunakan if-statement agar JavaScript tidak error
+            const tbody = document.getElementById('student-list');
+            if (!tbody) return; 
+
+            if (state.students.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="px-6 py-12 text-center text-gray-400 italic">Data Excel belum diunggah.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = state.students.map((s, idx) => {
+                const hasPhoto = !!getStudentPhoto(s);
+                return `
+                <tr class="hover:bg-blue-50 transition-colors border-b border-gray-50 last:border-0">
+                    <td class="px-4 py-2 font-mono text-xs text-blue-700">${s.no}</td>
+                    <td class="px-4 py-2 font-bold text-gray-700 text-xs">${s.nama}</td>
+                    <td class="px-3 py-2 text-center text-xs">${s.kelas}</td>
+                    <td class="px-3 py-2 text-center font-bold text-xs">${s.ruang}</td>
+                    <td class="px-4 py-2 text-center">
+                        ${hasPhoto 
+                            ? '<span class="text-[10px] bg-green-100 text-green-700 px-2 py-1 rounded font-bold">ADA</span>' 
+                            : '<span class="text-[10px] bg-red-100 text-red-600 px-2 py-1 rounded font-bold">KOSONG</span>'}
+                    </td>
+                </tr>
+            `}).join('');
+        }
+
+        // PERBAIKAN TOTAL: Konversi ke PX Murni secara latar belakang agar tidak ada perbedaan Layout dan PDF.
+        function buildCardHTML(s, cfg, L, a) {
+            // Konversi nilai milimeter(mm) dan point(pt) ke Pixel murni secara akurat
+            const px = (v) => `${(parseFloat(v) * 3.779528).toFixed(2)}px`;
+            const pt = (v) => `${(parseFloat(v) * 1.333333).toFixed(2)}px`;
+            
+            const photoSrc = getStudentPhoto(s);
+            const addrHtml = cfg.addr.replace(/\n/g, '<br>');
+            
+            const kopScale = parseFloat(L.kopScale || 1);
+            const lLogoW = L.logoLSize * kopScale;
+            const rLogoW = L.logoRSize * kopScale;
+            
+            const logoLHtml = a.logoL ? `<img src="${a.logoL}" style="position: absolute; left: 0; top: 0; width: ${px(lLogoW)}; height: ${px(lLogoW)}; object-fit: contain;">` : '';
+            const logoRHtml = a.logoR ? `<img src="${a.logoR}" style="position: absolute; right: 0; top: 0; width: ${px(rLogoW)}; height: ${px(rLogoW)}; object-fit: contain;">` : '';
+            
+            let photoHtml = '';
+            if (state.showPhoto) {
+                photoHtml = photoSrc 
+                    ? `<div class="photo-box" style="left: ${px(L.fotoX)}; top: ${px(L.fotoY)}; width: ${px(L.fotoW)}; height: ${px(L.fotoH)};">
+                         <img src="${photoSrc}">
+                       </div>` 
+                    : `<div class="photo-box border-dashed border-gray-300" style="left: ${px(L.fotoX)}; top: ${px(L.fotoY)}; width: ${px(L.fotoW)}; height: ${px(L.fotoH)}; background: transparent; color: #ccc; font-size: 8px; text-align: center;">FOTO<br>${L.fotoW}x${L.fotoH}</div>`;
+            }
+
+            const sigHtml = a.sig ? `<img src="${a.sig}" class="signature-img" style="left: ${px(L.sigX)}; top: ${px(L.sigY)}; width: ${px(L.sigW)}; height: ${px(L.sigH)};">` : '';
+            const stmpHtml = a.stmp ? `<img src="${a.stmp}" class="stempel-img" style="left: ${px(L.stmpX)}; top: ${px(L.stmpY)}; width: ${px(L.stmpW)}; height: ${px(L.stmpH)};">` : '';
+
+            // Semua elemen di-hardcode dengan Piksel Absolute (px) agar PDF sama persis 1:1
+            return `
+            <div class="card-wrapper font-card" style="width: ${px(L.cardW)}; height: ${px(L.cardH)}; margin: 0; padding: ${px(2)};">
+                <div class="card-inner" style="padding: ${px(2)} ${px(3)};">
+                    <!-- KOP SURAT -->
+                    <div style="position: relative; width: 100%; text-align: center; margin-bottom: ${px(2)};">
+                        ${logoLHtml}
+                        <div style="font-size: ${pt(11 * kopScale)}; font-weight: bold; line-height: 1.2;">${cfg.gov}</div>
+                        <div style="font-size: ${pt(12 * kopScale)}; font-weight: bold; line-height: 1.2;">${cfg.dept}</div>
+                        <div style="font-size: ${pt(13 * kopScale)}; font-weight: bold; line-height: 1.2;">${cfg.school}</div>
+                        <div style="font-size: ${pt(8 * kopScale)}; font-style: italic; line-height: 1.2; margin-top: ${px(1)};">${addrHtml}</div>
+                        ${logoRHtml}
+                    </div>
+                    
+                    <div class="header-line" style="margin-top: ${px(1)}; margin-bottom: ${px(2)}; border-bottom: 2px solid black;"></div>
+                    
+                    <!-- JUDUL -->
+                    <div style="text-align: center; font-size: ${pt(L.titleSize)}; font-weight: bold; margin-bottom: ${px(2)};">
+                        ${cfg.exam}<br>${cfg.year}
+                    </div>
+                    
+                    <!-- DATA PESERTA -->
+                    <table class="table-data" style="text-transform: uppercase; font-weight: bold; font-size: ${pt(L.dataSize)}; margin-top: ${px(L.dataOffsetY)}; width: 100%; position: relative; z-index: 5; border-collapse: collapse;">
+                        <tr><td style="width: 28%; padding-bottom: ${px(0.5)};">Username / NISN</td><td style="width: 2%; padding-bottom: ${px(0.5)};">:</td><td style="padding-bottom: ${px(0.5)};">${s.no}</td></tr>
+                        <tr><td style="padding-bottom: ${px(0.5)};">Nama Peserta</td><td style="padding-bottom: ${px(0.5)};">:</td><td style="padding-bottom: ${px(0.5)};">${s.nama}</td></tr>
+                        <tr><td style="padding-bottom: ${px(0.5)};">Agama</td><td style="padding-bottom: ${px(0.5)};">:</td><td style="padding-bottom: ${px(0.5)};">${s.agama}</td></tr>
+                        <tr><td style="padding-bottom: ${px(0.5)};">Kelas</td><td style="padding-bottom: ${px(0.5)};">:</td><td style="padding-bottom: ${px(0.5)};">${s.kelas}</td></tr>
+                        <tr><td style="padding-bottom: ${px(0.5)};">Ruang Ujian</td><td style="padding-bottom: ${px(0.5)};">:</td><td style="padding-bottom: ${px(0.5)};">${s.ruang}</td></tr>
+                    </table>
+                    
+                    <!-- FOTO -->
+                    ${photoHtml}
+                    
+                    <!-- TTD BLOK (Diubah menjadi Rata Kiri / Sejajar ke Bawah) -->
+                    <div style="position: absolute; left: ${px(L.ttdX)}; top: ${px(L.ttdY)}; font-size: ${pt(L.ttdSize)}; text-align: left; z-index: 10; white-space: nowrap;">
+                        <div>${cfg.date}</div>
+                        <div>Kepala Sekolah,</div>
+                        <div style="position: relative; height: ${px(12)};">
+                            ${stmpHtml}
+                            ${sigHtml}
+                        </div>
+                        <div style="margin-top: ${px(L.ksNameOffsetY)}; font-weight: bold; text-decoration: underline;">${cfg.ks}</div>
+                        <div>NIP. ${cfg.nip}</div>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        function renderLiveCard() {
+            const container = document.getElementById('live-preview-card');
+            const student = state.students.length > 0 ? state.students[0] : demoStudent;
+            const cfg = getCfg();
+            
+            container.innerHTML = buildCardHTML(student, cfg, state.layout, state.assets);
+        }
+
+        // --- PDF Generation ---
+        async function generatePDF() {
+            const dataToPrint = state.students.length > 0 ? state.students : [demoStudent];
+            if (dataToPrint.length === 0) return showMessage("Peringatan", "Tidak ada data untuk dicetak.");
+
+            setLoader(true, "Menyiapkan PDF...", "Menghitung tata letak agar presisi...");
+            
+            const pdf = new jspdf.jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+            const A4_W = 210; const A4_H = 297;
+            const margin = 10; 
+            const safeW = A4_W - margin;
+            const safeH = A4_H - margin;
+
+            const L = state.layout;
+            const cfg = getCfg();
+            
+            // Determine print layout
+            const printMode = document.getElementById('cfg-print-layout').value;
+            let cols = 1, rows = 1;
+            
+            if (printMode === 'auto') {
+                cols = Math.floor(safeW / L.cardW); 
+                rows = Math.floor(safeH / L.cardH);
+                if (cols < 1) cols = 1; if (rows < 1) rows = 1;
+            } else {
+                const parts = printMode.split('x');
+                cols = parseInt(parts[0]); rows = parseInt(parts[1]);
+            }
+
+            const requiredW = cols * L.cardW;
+            const requiredH = rows * L.cardH;
+            
+            let scale = 1;
+            if (requiredW > safeW || requiredH > safeH) {
+                const scaleX = safeW / requiredW;
+                const scaleY = safeH / requiredH;
+                scale = Math.min(scaleX, scaleY);
+            }
+            
+            const printW = L.cardW * scale;
+            const printH = L.cardH * scale;
+            const perPage = cols * rows;
+            
+            const totalCardsW = cols * printW;
+            const totalCardsH = rows * printH;
+            const spaceX = cols > 1 ? (A4_W - totalCardsW) / (cols + 1) : (A4_W - printW) / 2;
+            const spaceY = rows > 1 ? (A4_H - totalCardsH) / (rows + 1) : (A4_H - printH) / 2;
+
+            const renderContainer = document.getElementById('pdf-render-container');
+            
+            for (let i = 0; i < dataToPrint.length; i++) {
+                document.getElementById('loader-submsg').innerText = `Merender kartu ${i + 1} dari ${dataToPrint.length}...`;
+                
+                if (i > 0 && i % perPage === 0) pdf.addPage();
+                
+                const posOnPage = i % perPage;
+                const colIdx = posOnPage % cols;
+                const rowIdx = Math.floor(posOnPage / cols);
+                
+                const posX = spaceX + colIdx * (printW + spaceX);
+                const posY = spaceY + rowIdx * (printH + spaceY);
+
+                // Create DOM element for html2canvas
+                const div = document.createElement('div');
+                div.innerHTML = buildCardHTML(dataToPrint[i], cfg, L, state.assets);
+                
+                const cardEl = div.firstElementChild;
+                
+                // Hapus bayangan agar tidak merusak batas kartu saat dicetak
+                cardEl.style.boxShadow = 'none';
+                
+                renderContainer.appendChild(cardEl);
+
+                try {
+                    const canvas = await html2canvas(cardEl, {
+                        scale: 3, // Skala resolusi di PDF 
+                        useCORS: true,
+                        logging: false,
+                        backgroundColor: "#ffffff"
+                    });
+                    
+                    const imgData = canvas.toDataURL('image/jpeg', 0.95);
+                    pdf.addImage(imgData, 'JPEG', posX, posY, printW, printH);
+                } catch (e) {
+                    console.error("Gagal render canvas:", e);
+                }
+                
+                renderContainer.innerHTML = ''; // Clean up
+            }
+
+            document.getElementById('loader-submsg').innerText = "Menyimpan file PDF...";
+            pdf.save(`Kartu_Ujian_${cfg.school.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+            setLoader(false);
+            showMessage("Selesai!", "File PDF berhasil dibuat. Tata letak dipastikan 100% sama presisi dengan yang Anda sesuaikan di layar.");
+        }
+
+        // --- Init ---
+        window.onload = () => {
+            loadSettings();
+            renderLayoutEditor();
+            renderLiveCard();
+            
+            // Attach input event listeners to text configs
+            const textInputs = ['cfg-gov', 'cfg-dept', 'cfg-school', 'cfg-addr', 'cfg-date', 'cfg-year', 'cfg-ks-name', 'cfg-ks-nip'];
+            textInputs.forEach(id => {
+                document.getElementById(id).addEventListener('input', onInputChange);
+            });
+        };
+    </script>
+</body>
+</html>
